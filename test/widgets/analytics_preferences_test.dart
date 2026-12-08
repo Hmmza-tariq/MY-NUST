@@ -33,64 +33,27 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('waiting never closes the prompt or enables analytics',
-      (tester) async {
+  testWidgets('analytics is on while the notice waits', (tester) async {
     await prompt(tester);
-    expect(find.textContaining('Off by default'), findsOneWidget);
     await tester.pump(const Duration(minutes: 1));
-    await tester.pumpAndSettle();
-    expect(find.text('Help improve My NUST?'), findsOneWidget);
-    expect(service.enabled.value, false);
+    expect(find.text('Usage analytics is on'), findsOneWidget);
+    expect(service.enabled.value, true);
     expect(service.needsConsent, true);
-    expect(backend.events, isEmpty);
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
-    expect(service.needsConsent, false);
   });
-  testWidgets('explicit enable is remembered', (tester) async {
+  testWidgets('OK keeps it on and is remembered', (tester) async {
     await prompt(tester);
-    await tester.tap(find.text('Enable analytics'));
+    await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
     expect(service.enabled.value, true);
     expect(service.needsConsent, false);
-    expect(backend.consentCalls.last, true);
   });
-  testWidgets('opening details keeps analytics off until an explicit enable',
-      (tester) async {
+  testWidgets('turn off is remembered across launches', (tester) async {
     await prompt(tester);
-    await tester.tap(find.text('View details'));
+    await tester.tap(find.text('Turn off'));
     await tester.pumpAndSettle();
-    await tester.pump(const Duration(seconds: 10));
-    expect(find.text('Usage analytics'), findsOneWidget);
-    expect(service.enabled.value, false);
-    await tester.ensureVisible(find.text('Enable analytics'));
-    await tester.tap(find.text('Enable analytics'));
-    await tester.pumpAndSettle();
-    expect(service.enabled.value, true);
-  });
-  testWidgets('accessible navigation also keeps the prompt open',
-      (tester) async {
-    await prompt(tester, accessible: true);
-    await tester.pump(const Duration(seconds: 10));
-    expect(find.text('Help improve My NUST?'), findsOneWidget);
-    expect(find.textContaining('Closes in'), findsNothing);
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
-    expect(service.enabled.value, false);
-  });
-  testWidgets('backgrounding never enables analytics or dismisses the prompt',
-      (tester) async {
-    await prompt(tester);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    await tester.pump(const Duration(seconds: 10));
-    expect(find.text('Help improve My NUST?'), findsOneWidget);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
-    expect(service.enabled.value, false);
-    expect(find.text('Help improve My NUST?'), findsOneWidget);
-    await tester.tap(find.text('Not now'));
-    await tester.pumpAndSettle();
+    final next = AnalyticsService(backend: backend);
+    await next.initialize();
+    expect(next.enabled.value, false);
   });
   for (final brightness in Brightness.values) {
     testWidgets(
@@ -118,7 +81,7 @@ void main() {
                 onCheck: () {}),
           ])))));
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('Enable analytics'));
+      await tester.tap(find.text('Usage analytics'));
       await tester.pumpAndSettle();
       expect(find.text('What is shared with Google Firebase'), findsOneWidget);
       expect(tester.takeException(), isNull);

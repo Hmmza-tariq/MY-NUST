@@ -14,9 +14,14 @@ import '../domain/portal/portal_endpoints.dart';
 import '../domain/portal/portal_snapshot_parser.dart';
 import '../modules/Authentication/controllers/authentication_controller.dart';
 
-/// Runs a small, sequential, read-only portal sync using the credentials that
-/// the student explicitly saved for portal autofill.
+/// Runs a small, sequential, read-only Qalam sync using the credentials that
+/// the student explicitly saved. LMS is never signed in to automatically: it
+/// uses NUST single sign-on with two-step verification.
 class AcademicSyncService extends GetxService with WidgetsBindingObserver {
+  static const rejectedKey = 'qalamSignInRejected';
+  static const _rejectedStatus =
+      'Qalam rejected the saved login. Update your ID/password in Settings. Cached data is kept.';
+
   final DatabaseController _database = Get.find();
   final AuthenticationController _authentication = Get.find();
 
@@ -43,15 +48,11 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
   DateTime? _lastOpenSync;
   bool _cancelled = false;
   bool _hadErrors = false;
-  final Set<String> _failedPortals = {};
-  bool _qalamSignInRejected = false;
-  final Set<String> _authenticatedPortals = {};
   String syncErrorType = 'other';
   Completer<void>? _syncDone;
 
   WebViewController? _controller;
   Completer<void>? _portalCompleter;
-  String _portal = '';
   bool _submittedLogin = false;
   final List<String> _pendingUrls = [];
   final Set<String> _visitedUrls = {};
@@ -67,6 +68,11 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
     // Existing automatic-sync opt-in also enables its required autofill gate.
     if (automaticEnabled.value) _authentication.toggleAutofill(true);
     WidgetsBinding.instance.addObserver(this);
+    _restoreRejection();
+  }
+
+  Future<void> _restoreRejection() async {
+    credentialsRejected.value = await _database.getData(rejectedKey) == 'true';
   }
 
   Future<void> setAutomaticSync(bool enabled) async {
@@ -90,13 +96,13 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
     AnalyticsService.instance.property('cred_banner_dismissed', 'true');
   }
 
-  Future<void> saveConnection(
-      String id, String lmsPassword, String qalamPassword) async {
+  Future<void> saveConnection(String id, String qalamPassword) async {
     // Finish any attempt using the old password before starting the new one.
     _cancelled = true;
     _finishPortal();
     if (isSyncing.value) await _syncDone?.future;
-    await _authentication.setCredentials(id, lmsPassword, qalamPassword);
+    await _authentication.setCredentials(id, '', qalamPassword);
+    await _database.setData(rejectedKey, 'false');
     await setAutomaticSync(true);
     credentialsRejected.value = false;
     _lastOpenSync = null;
@@ -105,12 +111,8 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
   Future<void> verifySavedConnection({required String source}) async {
     if (isSyncing.value) await _syncDone?.future;
     await syncSavedPortals();
-    final success = !_cancelled &&
-        !credentialsRejected.value &&
-        (_authentication.qalamPassword.value.isEmpty ||
-            _authenticatedPortals.contains('qalam')) &&
-        (_authentication.lmsPassword.value.isEmpty ||
-            _authenticatedPortals.contains('lms'));
+    final success =
+        !_cancelled && !credentialsRejected.value && qalamAuthenticated.value;
     AnalyticsService.instance.credentialsSave(
         status: success ? 'success' : 'fail',
         source: source,
@@ -141,18 +143,13 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) syncOnOpen();
   }
 
-  bool get canAutoSync =>
-      demoMode.value ||
-      _authentication.isAutofillEnabled.value &&
-          _authentication.id.value.trim().isNotEmpty &&
-          (_authentication.qalamPassword.value.isNotEmpty ||
-              _authentication.lmsPassword.value.isNotEmpty);
-
   bool get canSyncQalam =>
       demoMode.value ||
       _authentication.isAutofillEnabled.value &&
           _authentication.id.value.trim().isNotEmpty &&
           _authentication.qalamPassword.value.isNotEmpty;
+
+  bool get canAutoSync => canSyncQalam;
 
   void reloadCache() {
     if (demoMode.value) {
@@ -183,16 +180,19 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
     if (isSyncing.value) return;
     if (!canAutoSync) {
       statusText.value =
-          'Enable portal connection and save your student ID and password in Settings.';
+          'Enable portal connection and save your student ID and Qalam password in Settings.';
+      return;
+    }
+    // A rejected password is not retried until the student saves it again.
+    if (await _database.getData(rejectedKey) == 'true') {
+      credentialsRejected.value = true;
+      statusText.value = _rejectedStatus;
       return;
     }
     _cancelled = false;
     _resultsOnly = resultsOnly || courseUrl != null;
     _hadErrors = false;
-    _failedPortals.clear();
-    _authenticatedPortals.clear();
     syncErrorType = 'other';
-    _qalamSignInRejected = false;
     credentialsRejected.value = false;
     _syncDone = Completer<void>();
     isSyncing.value = true;
@@ -200,31 +200,18 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
     try {
       qalamAttempted.value = true;
       qalamAuthenticated.value = false;
-      if (_authentication.qalamPassword.value.isNotEmpty) {
-        await _syncPortal(
-            'qalam',
-            courseUrl ??
-                (resultsOnly
-                    ? 'https://qalam.nust.edu.pk/student/results/'
-                    : PortalEndpoints.qalam));
-      }
-      if (!_resultsOnly &&
-          !_cancelled &&
-          _authentication.lmsPassword.value.isNotEmpty) {
-        await _syncPortal('lms', PortalEndpoints.lms);
-      }
+      await _syncQalam(courseUrl ??
+          (resultsOnly
+              ? 'https://qalam.nust.edu.pk/student/results/'
+              : PortalEndpoints.qalam));
       statusText.value = _cancelled
           ? 'Portal connection paused. Saved data is kept.'
           : credentialsRejected.value
-              ? '${_qalamSignInRejected ? 'Qalam' : 'LMS'} rejected the saved login. Check your ID/password in Settings. Cached data is kept.'
+              ? _rejectedStatus
               : !qalamAuthenticated.value
-                  ? _authentication.qalamPassword.value.isEmpty
-                      ? 'Qalam password is not saved. Add it in Settings.'
-                      : _qalamSignInRejected
-                          ? 'Qalam sign-in failed. Update its saved password in Settings.'
-                          : 'Could not reach Qalam. Cached summaries are kept.'
+                  ? 'Could not reach Qalam. Cached summaries are kept.'
                   : _hadErrors
-                      ? '${_failedPortals.map((p) => p == 'qalam' ? 'Qalam' : 'LMS').join(' and ')} could not fully sync. Cached summaries are kept. Open the official portal or retry.'
+                      ? 'Qalam could not fully sync. Cached summaries are kept. Open the official portal or retry.'
                       : 'Sync complete';
     } catch (error) {
       debugPrint('Background academic sync stopped.');
@@ -251,6 +238,7 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
     AnalyticsService.instance.property('portal_connected', 'false');
     AnalyticsService.instance.property('credentials_added', 'false');
     await _authentication.setCredentials('', '', '');
+    await _database.setData(rejectedKey, 'false');
     await WebViewCookieManager().clearCookies();
     final browser = _controller ?? WebViewController();
     await browser.clearLocalStorage();
@@ -265,13 +253,12 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
     reloadCache();
   }
 
-  Future<void> _syncPortal(String portal, String url) async {
-    _portal = portal;
+  Future<void> _syncQalam(String url) async {
     _submittedLogin = false;
     _pendingUrls.clear();
     _visitedUrls.clear();
     _portalCompleter = Completer<void>();
-    statusText.value = 'Syncing ${portal == 'qalam' ? 'Qalam' : 'LMS'}…';
+    statusText.value = 'Syncing Qalam…';
 
     final controller = WebViewController();
     controller
@@ -285,9 +272,8 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
               error.isForMainFrame != false) {
             syncErrorType = 'network';
             AnalyticsService.instance
-                .portalError(portal: _portal, errorType: 'network');
+                .portalError(portal: 'qalam', errorType: 'network');
             _hadErrors = true;
-            _failedPortals.add(_portal);
             _finishPortal();
           }
         },
@@ -304,6 +290,12 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
     _timeout?.cancel();
     _timeout = Timer(const Duration(seconds: 45), _onTimeout);
     final uri = Uri.tryParse(url);
+    // Never type into or read a page outside Qalam, even after a redirect.
+    if (!isQalamPage(url)) {
+      _hadErrors = true;
+      _finishPortal();
+      return;
+    }
     final path = uri?.path.toLowerCase() ?? '';
     final isLogin = path.contains('login') || path.contains('signin');
     if (isLogin) {
@@ -318,10 +310,8 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
         credentialsRejected.value = true;
         syncErrorType = 'invalid_credentials';
         AnalyticsService.instance
-            .portalError(portal: _portal, errorType: 'login_failed');
-        if (_portal == 'qalam') _qalamSignInRejected = true;
-        statusText.value =
-            '${_portal == 'qalam' ? 'Qalam' : 'LMS'} sign-in failed. Update the saved credentials.';
+            .portalError(portal: 'qalam', errorType: 'login_failed');
+        await _database.setData(rejectedKey, 'true');
         _finishPortal();
         return;
       }
@@ -330,10 +320,7 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
       return;
     }
 
-    _authenticatedPortals.add(_portal);
-    if (_portal == 'qalam') {
-      qalamAuthenticated.value = true;
-    }
+    qalamAuthenticated.value = true;
 
     final normalizedUrl = uri?.replace(fragment: '').toString() ?? url;
     if (!_visitedUrls.add(normalizedUrl)) return;
@@ -361,16 +348,20 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
       );
       await _database.saveAcademicDashboard(updated.toMap());
       data.value = updated;
-      await _discoverRelevantPages();
+      _queueQalamPages();
     } catch (error) {
       _hadErrors = true;
-      _failedPortals.add(_portal);
       syncErrorType = 'parse_error';
       AnalyticsService.instance
-          .portalError(portal: _portal, errorType: 'page_changed');
+          .portalError(portal: 'qalam', errorType: 'page_changed');
       debugPrint('Academic page capture failed.');
     }
     await _openNextPageOrFinish();
+  }
+
+  static bool isQalamPage(String url) {
+    final uri = Uri.tryParse(url);
+    return uri?.scheme == 'https' && uri?.host == 'qalam.nust.edu.pk';
   }
 
   static bool loginWasRejected(String markup) {
@@ -384,45 +375,17 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
     ).hasMatch(document.body?.text ?? '');
   }
 
-  Future<void> _discoverRelevantPages() async {
-    if (_resultsOnly) return;
-    if (_portal == 'qalam') {
-      if (_visitedUrls.length == 1) {
-        _pendingUrls.addAll(const [
-          'https://qalam.nust.edu.pk/student/attendance',
-          'https://qalam.nust.edu.pk/student/class/schedule',
-          'https://qalam.nust.edu.pk/student/invoices',
-          'https://qalam.nust.edu.pk/student/messinvoices',
-          'https://qalam.nust.edu.pk/student/results/',
-        ]);
-      }
-      // Qalam contains other links with "schedule" in their names, including
-      // enrolment windows. They are deliberately not crawled as class data.
-      return;
-    }
-    final result = await _controller?.runJavaScriptReturningResult(r'''
-      JSON.stringify(Array.from(document.querySelectorAll('a[href]')).map(function (a) {
-        return { text: (a.innerText || a.getAttribute('aria-label') || '').trim(), url: a.href };
-      }).filter(function (item) {
-        var value = (item.text + ' ' + item.url).toLowerCase();
-        return /attendance|time.?table|schedule|invoice|challan|assignment|quiz|deadline|calendar|(?:^|\W)fee(?:\W|$)/.test(value);
-      }).slice(0, 16))
-    ''');
-    if (result == null) return;
-    final raw = _javascriptString(result);
-    final decoded = jsonDecode(raw);
-    if (decoded is! List) return;
-    for (final item in decoded.whereType<Map>()) {
-      final candidate = Uri.tryParse(item['url']?.toString() ?? '');
-      if (candidate == null || candidate.scheme != 'https') continue;
-      final allowedHost = candidate.host == 'lms.nust.edu.pk';
-      final normalized = candidate.replace(fragment: '').toString();
-      if (allowedHost &&
-          !_visitedUrls.contains(normalized) &&
-          !_pendingUrls.contains(normalized)) {
-        _pendingUrls.add(normalized);
-      }
-    }
+  void _queueQalamPages() {
+    if (_resultsOnly || _visitedUrls.length != 1) return;
+    // Qalam contains other links with "schedule" in their names, including
+    // enrolment windows. They are deliberately not crawled as class data.
+    _pendingUrls.addAll(const [
+      'https://qalam.nust.edu.pk/student/attendance',
+      'https://qalam.nust.edu.pk/student/class/schedule',
+      'https://qalam.nust.edu.pk/student/invoices',
+      'https://qalam.nust.edu.pk/student/messinvoices',
+      'https://qalam.nust.edu.pk/student/results/',
+    ]);
   }
 
   Future<void> _openNextPageOrFinish() async {
@@ -436,15 +399,12 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
 
   Future<void> _submitSavedLogin() async {
     final id = jsonEncode(_authentication.id.value);
-    final password = jsonEncode(_portal == 'qalam'
-        ? _authentication.qalamPassword.value
-        : _authentication.lmsPassword.value);
-    final userSelector = _portal == 'qalam' ? 'login' : 'username';
+    final password = jsonEncode(_authentication.qalamPassword.value);
     await _controller?.runJavaScript('''
       (function () {
         var attempts = 0;
         function fillAndSubmit() {
-          var user = document.getElementById('$userSelector');
+          var user = document.getElementById('login');
           var pass = document.getElementById('password');
           if (!user || !pass) {
             if (++attempts < 5) setTimeout(fillAndSubmit, 250);
@@ -488,9 +448,8 @@ class AcademicSyncService extends GetxService with WidgetsBindingObserver {
   void _onTimeout() {
     syncErrorType = 'timeout';
     AnalyticsService.instance
-        .portalError(portal: _portal, errorType: 'timeout');
+        .portalError(portal: 'qalam', errorType: 'timeout');
     _hadErrors = true;
-    _failedPortals.add(_portal);
     _finishPortal();
   }
 

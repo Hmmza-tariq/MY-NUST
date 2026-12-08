@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 3.0.5+42
+
+- Usage analytics is on by default with a notice and a switch in Settings. Saved "off" choices are kept.
+- Added a required-update screen controlled by the Remote Config parameter `min_supported_build`.
+- LMS moved to NUST single sign-on with two-step verification, so the app no longer saves an LMS password or signs in to LMS automatically.
+- Qalam credentials are only submitted on qalam.nust.edu.pk, and a rejected password is not retried until it is saved again.
 - Refined the Material 3 interface across authentication, portals, calculators, settings, help, and downloads.
 - Added native portal downloads, a downloaded-files library, review prompts, domain services, regression tests, documentation, and release tooling.
 - Updated Android and iOS configuration for the current release and improved portal recovery, GPA, CGPA, absolute-score, and campus-selection flows.

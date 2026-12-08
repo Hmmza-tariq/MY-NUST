@@ -426,25 +426,13 @@ class WebController extends GetxController {
     if (uri?.scheme != 'https') return;
     final path = uri?.path.toLowerCase() ?? '';
     final host = uri?.host.toLowerCase();
-    String? userSelector;
-    String? passwordSelector;
-    String? password;
-    if (host == 'lms.nust.edu.pk') {
-      if (!path.contains('login')) return;
-      userSelector = 'username';
-      passwordSelector = 'password';
-      password = authenticationController.lmsPassword.value;
-    } else if (host == 'qalam.nust.edu.pk') {
-      if (!path.contains('login')) return;
-      userSelector = 'login';
-      passwordSelector = 'password';
-      password = authenticationController.qalamPassword.value;
-    }
-    if (userSelector == null || passwordSelector == null) return;
+    // Only Qalam is filled. LMS signs in through NUST single sign-on.
+    if (host != 'qalam.nust.edu.pk' || !path.contains('login')) return;
+    final password = authenticationController.qalamPassword.value;
     if (_autoLoginSubmitted) return;
-    final hasPassword = password?.isNotEmpty == true;
+    final hasPassword = password.isNotEmpty;
     debugPrint(
-      'Portal autofill ${value.contains('qalam.nust.edu.pk') ? 'Qalam' : 'LMS'}: '
+      'Portal autofill Qalam: '
       'studentId=${authenticationController.id.value.isNotEmpty}, password=$hasPassword',
     );
     _autoLoginSubmitted = true;
@@ -453,8 +441,8 @@ class WebController extends GetxController {
     for (var attempt = 0; attempt < 8; attempt++) {
       await controller.runJavaScript('''
         (function () {
-          var user = document.getElementById(${jsonEncode(userSelector)});
-          var pass = document.getElementById(${jsonEncode(passwordSelector)});
+          var user = document.getElementById('login');
+          var pass = document.getElementById('password');
           if (!user || !pass) return;
           function setValue(input, value) {
             input.value = value;
@@ -462,7 +450,7 @@ class WebController extends GetxController {
             input.dispatchEvent(new Event('change', { bubbles: true }));
           }
           setValue(user, ${jsonEncode(authenticationController.id.value)});
-          setValue(pass, ${jsonEncode(password ?? '')});
+          setValue(pass, ${jsonEncode(password)});
         })();
       ''');
       if (attempt < 7) {

@@ -4,7 +4,7 @@ import '../../services/analytics_service.dart';
 import 'app_dialog.dart';
 import 'app_page_shell.dart';
 
-enum _ConsentChoice { enable, details, decline }
+enum _ConsentChoice { keep, details, turnOff }
 
 Future<void> showAnalyticsConsent(BuildContext context,
     {AnalyticsService? service}) async {
@@ -16,10 +16,9 @@ Future<void> showAnalyticsConsent(BuildContext context,
   );
   if (choice == _ConsentChoice.details && context.mounted) {
     await showAnalyticsDetails(context, service: analytics);
-    if (analytics.needsConsent) await analytics.setEnabled(false);
+    if (analytics.needsConsent) await analytics.setEnabled(true);
   } else {
-    // Back and barrier dismissal are not affirmative consent.
-    await analytics.setEnabled(choice == _ConsentChoice.enable);
+    await analytics.setEnabled(choice != _ConsentChoice.turnOff);
   }
 }
 
@@ -33,19 +32,18 @@ class _AnalyticsLaunchPrompt extends StatelessWidget {
   Widget build(BuildContext context) => AlertDialog(
         icon: Icon(Icons.insights_rounded,
             color: Theme.of(context).colorScheme.primary),
-        title: const Text('Help improve My NUST?'),
+        title: const Text('Usage analytics is on'),
         content: SingleChildScrollView(
             child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
               const Text(
-                  'Optional analytics shares feature activity, loading times, app/device information, '
-                  'an app instance ID and approximate IP-based location with Google Firebase to improve the app. '
+                  'To improve the app, analytics shares feature activity, loading times, app/device information, '
+                  'an app instance ID and approximate IP-based location with Google Firebase. '
                   'Credentials, grades and feedback text are excluded. No advertising.'),
               const SizedBox(height: 12),
-              Text(
-                  'Off by default. Enable only if you choose. Manage this in About.',
+              Text('You can turn it off now or any time in Settings.',
                   style: Theme.of(context)
                       .textTheme
                       .bodySmall
@@ -56,11 +54,11 @@ class _AnalyticsLaunchPrompt extends StatelessWidget {
             ])),
         actions: [
           TextButton(
-              onPressed: () => _finish(context, _ConsentChoice.decline),
-              child: const Text('Not now')),
+              onPressed: () => _finish(context, _ConsentChoice.turnOff),
+              child: const Text('Turn off')),
           FilledButton(
-              onPressed: () => _finish(context, _ConsentChoice.enable),
-              child: const Text('Enable analytics')),
+              onPressed: () => _finish(context, _ConsentChoice.keep),
+              child: const Text('OK')),
         ],
       );
 }
@@ -141,7 +139,7 @@ class _AnalyticsDetailsSheetState extends State<AnalyticsDetailsSheet> {
                   'feedback text and private URLs. Advertising features stay disabled.'),
               const SizedBox(height: 16),
               const Text(
-                  'You can change your choice in About at any time. Turning analytics off stops collection '
+                  'You can change your choice in Settings at any time. Turning analytics off stops collection '
                   'and resets local analytics data and this device’s analytics ID. Previously processed server reports are not automatically deleted.'),
               TextButton.icon(
                   onPressed: () => launchUrl(
@@ -191,9 +189,8 @@ class AnalyticsPreferenceTile extends StatelessWidget {
               horizontalTitleGap: 12,
               leading: Icon(Icons.insights_outlined,
                   color: Theme.of(context).colorScheme.primary),
-              title: const Text('Enable analytics'),
-              subtitle:
-                  Text(enabled ? 'On · Tap for details' : 'Off · Optional'),
+              title: const Text('Usage analytics'),
+              subtitle: Text(enabled ? 'On · Tap for details' : 'Off'),
               trailing: Switch.adaptive(
                   value: enabled,
                   onChanged: (value) async {

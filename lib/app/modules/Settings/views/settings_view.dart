@@ -11,6 +11,7 @@ import 'package:nust/app/controllers/database_controller.dart';
 import 'package:nust/app/modules/widgets/portal_sync_setup_dialog.dart';
 import 'package:nust/app/modules/widgets/portal_connection_tile.dart';
 import 'delete_data_sheet.dart';
+import '../../widgets/analytics_consent_dialog.dart';
 import 'package:nust/app/modules/widgets/custom_snackbar.dart';
 
 import '../controllers/settings_controller.dart';
@@ -95,8 +96,7 @@ class SettingsView extends GetView<SettingsController> {
                         final sync = Get.find<AcademicSyncService>();
                         if (enabled) {
                           if (auth.id.value.trim().isEmpty ||
-                              (auth.qalamPassword.value.isEmpty &&
-                                  auth.lmsPassword.value.isEmpty)) {
+                              auth.qalamPassword.value.isEmpty) {
                             addCredentials(controller);
                             return;
                           }
@@ -111,6 +111,8 @@ class SettingsView extends GetView<SettingsController> {
                   ],
                 ),
               ),
+              const SizedBox(height: 18),
+              const AnalyticsPreferenceTile(),
               const SizedBox(height: 18),
               Obx(() {
                 final update = Get.find<AppUpdateController>();
@@ -237,15 +239,11 @@ Future<void> addCredentials(SettingsController controller,
   final idController = TextEditingController(
     text: controller.authenticationController.id.value,
   );
-  final lmsPasswordController = TextEditingController(
-    text: controller.authenticationController.lmsPassword.value,
-  );
   final qalamPasswordController = TextEditingController(
     text: controller.authenticationController.qalamPassword.value,
   );
   final error = ''.obs;
   final saving = false.obs;
-  final showLms = false.obs;
   final showQalam = false.obs;
 
   await showAppSheet<void>(
@@ -265,7 +263,7 @@ Future<void> addCredentials(SettingsController controller,
             ),
             const SizedBox(height: 6),
             Text(
-              'Save your portal details on this device. Connecting enables autofill and automatic sync; you can turn both off in Settings.',
+              'Save your Qalam details on this device. Connecting enables autofill and automatic sync; you can turn both off in Settings. Sign in to LMS yourself.',
               style: TextStyle(
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
                 height: 1.45,
@@ -278,23 +276,6 @@ Future<void> addCredentials(SettingsController controller,
               decoration: const InputDecoration(
                 labelText: 'Student ID',
                 prefixIcon: Icon(Icons.badge_outlined),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: lmsPasswordController,
-              obscureText: !showLms.value,
-              textInputAction: TextInputAction.next,
-              decoration: InputDecoration(
-                labelText: 'LMS password',
-                prefixIcon: const Icon(Icons.school_outlined),
-                suffixIcon: IconButton(
-                  tooltip: showLms.value ? 'Hide password' : 'Show password',
-                  onPressed: () => showLms.toggle(),
-                  icon: Icon(showLms.value
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined),
-                ),
               ),
             ),
             const SizedBox(height: 12),
@@ -336,7 +317,6 @@ Future<void> addCredentials(SettingsController controller,
                         : () async {
                             error.value = validatePortalCredentials(
                                     idController.text,
-                                    lmsPasswordController.text,
                                     qalamPasswordController.text) ??
                                 '';
                             if (error.value.isNotEmpty) {
@@ -351,7 +331,6 @@ Future<void> addCredentials(SettingsController controller,
                               final sync = Get.find<AcademicSyncService>();
                               await sync.saveConnection(
                                   idController.text.trim(),
-                                  lmsPasswordController.text,
                                   qalamPasswordController.text);
                               await Get.find<DatabaseController>()
                                   .setAcademicSetupSeen();
@@ -400,15 +379,11 @@ Future<void> addCredentials(SettingsController controller,
   await Future<void>.delayed(const Duration(milliseconds: 400));
   AnalyticsService.instance.screen('settings');
   idController.dispose();
-  lmsPasswordController.dispose();
   qalamPasswordController.dispose();
 }
 
-String? validatePortalCredentials(
-    String id, String lmsPassword, String qalamPassword) {
+String? validatePortalCredentials(String id, String qalamPassword) {
   if (id.trim().isEmpty) return 'Enter your student ID.';
-  if (lmsPassword.isEmpty && qalamPassword.isEmpty) {
-    return 'Add a Qalam or LMS password to connect.';
-  }
+  if (qalamPassword.isEmpty) return 'Enter your Qalam password.';
   return null;
 }

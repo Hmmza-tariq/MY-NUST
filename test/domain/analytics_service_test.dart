@@ -50,27 +50,23 @@ void main() {
     analytics = AnalyticsService(backend: backend);
     await analytics.initialize();
   });
-  test('no SDK events, properties or screens before opt-in; decline persists',
-      () async {
-    expect(analytics.needsConsent, true);
-    analytics.featureOpen(featureName: 'qalam', source: 'home');
-    analytics.screen('qalam_webview');
-    analytics.property('university', 'nust');
-    await analytics.settled;
-    expect(backend.events, isEmpty);
-    expect(backend.screens, isEmpty);
-    expect(backend.properties, isEmpty);
+  test('on by default; a saved off choice is never overridden', () async {
+    expect(analytics.enabled.value, true);
     await analytics.setEnabled(false);
-    expect(analytics.needsConsent, false);
-    expect(backend.consentCalls, everyElement(false));
     final next = AnalyticsService(backend: backend);
     await next.initialize();
     expect(next.enabled.value, false);
-    expect(next.needsConsent, false);
+    backend.events.clear();
+    next.featureOpen(featureName: 'qalam', source: 'home');
+    await next.settled;
+    expect(backend.events, isEmpty);
   });
   test(
       'opt-in emits one cold launch, fixed user properties and booleans as strings',
       () async {
+    await analytics.setEnabled(false);
+    backend.events.clear();
+    backend.properties.clear();
     analytics.launchSource('notification');
     analytics.property('portal_connected', 'true');
     analytics.property('university', 'nust');
@@ -175,6 +171,8 @@ void main() {
   });
   test('failed opt-in stays disabled', () async {
     backend.failEnable = true;
+    await analytics.setEnabled(false);
+    backend.events.clear();
     expect(await analytics.setEnabled(true), false);
     expect(analytics.enabled.value, false);
     expect(backend.consentCalls.last, false);

@@ -63,7 +63,8 @@ class AnalyticsService {
   bool get needsConsent => _prefs != null && !_prefs!.containsKey(consentKey);
   Future<void> initialize() async {
     _prefs = await SharedPreferences.getInstance();
-    final allowed = _prefs!.getBool(consentKey) == true;
+    // On by default; a saved "off" choice is always kept.
+    final allowed = _prefs!.getBool(consentKey) ?? true;
     await _backend.consent(allowed);
     enabled.value = allowed;
   }

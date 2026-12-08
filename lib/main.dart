@@ -9,6 +9,8 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_downloader/flutter_downloader.dart';
 import 'package:get/get.dart';
 import 'package:nust/app/controllers/app_update_controller.dart';
+import 'package:nust/app/controllers/force_update_controller.dart';
+import 'package:nust/app/modules/widgets/force_update_gate.dart';
 import 'package:nust/app/modules/Authentication/controllers/authentication_controller.dart';
 import 'package:nust/app/controllers/database_controller.dart';
 import 'package:nust/app/controllers/internet_controller.dart';
@@ -42,6 +44,7 @@ void main() async {
     await dbController.initialize();
     Get.put(InternetController(), permanent: true);
     Get.put(AppUpdateController(), permanent: true);
+    Get.put(ForceUpdateController(), permanent: true);
     Get.put(ReviewPromptController(), permanent: true);
     Get.put(StoriesController(), permanent: true);
 
@@ -159,7 +162,8 @@ void main() async {
           PointerDeviceKind.unknown
         },
       ),
-      builder: (BuildContext context, Widget? child) => child!,
+      builder: (BuildContext context, Widget? child) => ForceUpdateGate(
+          controller: Get.find<ForceUpdateController>(), child: child!),
     ),
   ));
   ErrorWidget.builder = (FlutterErrorDetails details) {
@@ -170,6 +174,7 @@ void main() async {
     );
   };
   WidgetsBinding.instance.addPostFrameCallback((_) async {
+    Get.find<ForceUpdateController>().start();
     Get.find<AppUpdateController>().preload();
     if (page != Routes.HOME &&
         page != Routes.AUTHENTICATION &&

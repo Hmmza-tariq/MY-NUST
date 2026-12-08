@@ -13,6 +13,14 @@ class MemoryDatabase extends GetxController implements DatabaseController {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
   bool autofill = false, automatic = false, hidden = false;
   String savedId = '';
+  final values = <String, String>{};
+  @override
+  Future<String> getData(String key) async => values[key] ?? '';
+  @override
+  Future<void> setData(String key, String value) async {
+    values[key] = value;
+  }
+
   @override
   Future<void> setCredentials(
       String id, String lmsPassword, String qalamPassword) async {
@@ -62,7 +70,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => dotenv.loadFromString(envString: 'ENCRYPTION_KEY=fixture'));
   tearDown(Get.reset);
-  test('demo sync needs no credentials and restores cache without writes', () async {
+  test('demo sync needs no credentials and restores cache without writes',
+      () async {
     Get.put<DatabaseController>(MemoryDatabase());
     Get.put<AuthenticationController>(MemoryAuthentication());
     final sync = Get.put(AcademicSyncService());
@@ -81,7 +90,7 @@ void main() {
     auth.id.value = 'fixture.student';
     auth.qalamPassword.value = 'fixture-only';
     final sync = Get.put<AcademicSyncService>(CountingSync()) as CountingSync;
-    await sync.saveConnection('fixture.student', '', 'fixture-only');
+    await sync.saveConnection('fixture.student', 'fixture-only');
     expect(db.savedId, 'fixture.student');
     expect(db.automatic && db.autofill, isTrue);
     expect(auth.isAutofillEnabled.value, isTrue);
@@ -126,11 +135,36 @@ void main() {
             '<script>var error = "Invalid password";</script><p>Login</p>'),
         isFalse);
   });
-  test('credentials require an ID and at least one portal password', () {
-    expect(validatePortalCredentials(' ', 'fixture', ''), isNotNull);
-    expect(validatePortalCredentials('student', '', ''), isNotNull);
-    expect(validatePortalCredentials('student', '', 'fixture'), isNull);
-    expect(validatePortalCredentials('student', 'fixture', ''), isNull);
+  test('credentials require an ID and the Qalam password', () {
+    expect(validatePortalCredentials(' ', 'fixture'), isNotNull);
+    expect(validatePortalCredentials('student', ''), isNotNull);
+    expect(validatePortalCredentials('student', 'fixture'), isNull);
+  });
+  test('passwords are only ever submitted to Qalam', () {
+    expect(
+        AcademicSyncService.isQalamPage('https://qalam.nust.edu.pk/web/login'),
+        isTrue);
+    expect(AcademicSyncService.isQalamPage('https://ams.nust.edu.pk/login.php'),
+        isFalse);
+    expect(
+        AcademicSyncService.isQalamPage('http://qalam.nust.edu.pk/web/login'),
+        isFalse);
+  });
+  test('a rejected password is not retried until saved again', () async {
+    final db = Get.put<DatabaseController>(MemoryDatabase()) as MemoryDatabase;
+    final auth = Get.put<AuthenticationController>(MemoryAuthentication());
+    auth.id.value = 'fixture.student';
+    auth.qalamPassword.value = 'fixture-only';
+    auth.isAutofillEnabled.value = true;
+    db.values[AcademicSyncService.rejectedKey] = 'true';
+    final sync = Get.put(AcademicSyncService());
+    await sync.syncSavedPortals();
+    expect(sync.isSyncing.value, isFalse);
+    expect(sync.qalamAttempted.value, isFalse);
+    expect(sync.credentialsRejected.value, isTrue);
+    await sync.saveConnection('fixture.student', 'new-fixture');
+    expect(db.values[AcademicSyncService.rejectedKey], 'false');
+    expect(sync.credentialsRejected.value, isFalse);
   });
   testWidgets('banner menu offers persistent dismissal without a loader',
       (tester) async {

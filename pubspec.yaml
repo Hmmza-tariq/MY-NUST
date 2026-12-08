@@ -1,7 +1,7 @@
 name: nust
 description: Nust unofficial Student app
 
-version: 3.0.4+41
+version: 3.0.5+42
 publish_to: none
 
 environment: 
@@ -54,6 +54,7 @@ dependencies:
   pdfrx: ^2.6.1
   firebase_analytics: ^12.6.1
   in_app_update: ^5.0.0
+  firebase_remote_config: ^6.7.1
    
 
 dev_dependencies: 

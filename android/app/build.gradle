@@ -30,6 +30,10 @@ if (keystorePropertiesFile.exists()) {
 }
    
 android {
+    // The default rule drops dot files, which would leave the .env asset out.
+    androidResources {
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~"
+    }
     namespace = "com.hexagone.mynust"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = "28.2.13676358"

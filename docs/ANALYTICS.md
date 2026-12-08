@@ -1,6 +1,6 @@
 # Optional usage analytics and update reminders
 
-Analytics is disabled by native Android/iOS configuration before Firebase starts. A separate, optional consent prompt appears after biometric access and before other onboarding prompts. It has no countdown or automatic timeout; waiting or backgrounding the app never enables analytics. The About control opens a full details sheet without a timer. Every feature remains available when declined. About can enable it after confirmation or revoke it; revocation stops collection, resets local analytics data and the app instance identifier, and persists the choice. Resetting all app data also revokes analytics. This does not delete historical server-side reports.
+Analytics is on by default from 3.0.5. Native configuration keeps it disabled until the app reads the saved choice; a saved "off" is always kept. A notice offers “Turn off”, and Settings and About have the switch. Turning it off stops collection and resets local analytics data and the app instance identifier. Resetting all app data also turns it off. Default-on collection does not meet EU/UK consent rules; review this before targeting those users.
 
 `AnalyticsService` owns all SDK calls and an allowlist of events, parameters, values, screen names and user properties. Booleans become strings. Screens are explicitly mapped from routes rather than forwarding raw navigation names, query strings, page titles or URLs. Native automatic screen reporting is disabled to avoid duplicate/native screen names. Advertising consent is always denied and Android advertising permissions are removed.
 
@@ -67,6 +67,10 @@ These hooks are implemented; runtime verification in Firebase DebugView is a sep
 Android uses Play's update availability API for the package and signed-in user's eligible rollout. A check runs on startup and eligible foreground resumes, at most once every six hours, including after failed lookups. The same available version prompts at most once per 24 hours; a new version may prompt sooner. “Later” and back dismissal are non-blocking. “Update now” opens the official package's Play page. Settings offers a manual check that bypasses the automatic cooldown. Errors never prevent using the app. iOS is not currently published; no fictitious App Store update target is configured.
 
 The Play lookup starts on the first app frame, independently of analytics consent. The reminder waits for the app UI and the analytics prompt to finish; it does not open over another sheet/dialog. A compact Settings card supports manual checks. Notification permission remains separate from analytics consent.
+
+## Required updates
+
+The Firebase Remote Config parameter `min_supported_build` (Number) holds the lowest Android build number still allowed. Missing or `0` blocks nobody. Builds below it see a full-screen prompt that only opens Google Play. It applies on launch, on resume (fetched at most hourly) and through real-time config updates. A student who has never received the value is not blocked. Raise it only after that build is fully rolled out on Google Play, and only builds that contain this check obey it (3.0.4+41 and earlier do not).
 
 ## Release checks outside the bundle
 
